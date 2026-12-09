@@ -256,18 +256,21 @@ class Project:
         self._cached_lib_jars = jars
         return list(self._cached_lib_jars)
     
-    def find_dex_files(self):
-        # BOLT OPTIMIZATION: Use os.scandir instead of os.listdir + os.path.join
-        # to leverage directory entry metadata and avoid extra stat syscalls and string concatenations.
-        if not os.path.isdir(self.dex_dir):
+    def find_dex_files(self, target_dir=None):
+        # BOLT OPTIMIZATION: Avoid recursive os.walk traversals when locating .dex files.
+        # D8 outputs dex files directly into top-level directories, so a single-level
+        # os.scandir is significantly faster and skips scanning deep resource folders (res/).
+        # os.scandir reuses directory entry metadata (d_type), avoiding extra stat syscalls.
+        target_dir = target_dir if target_dir is not None else self.dex_dir
+        if not target_dir or not os.path.isdir(target_dir):
             return []
         try:
-            with os.scandir(self.dex_dir) as entries:
-                return [
+            with os.scandir(target_dir) as entries:
+                return sorted(
                     entry.path
                     for entry in entries
                     if entry.is_file() and entry.name.endswith(".dex")
-                ]
+                )
         except OSError:
             return []
     
