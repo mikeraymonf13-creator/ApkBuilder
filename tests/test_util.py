@@ -23,7 +23,11 @@ class TestUtil(unittest.TestCase):
     def test_caching_behavior(self):
         from unittest.mock import patch
         import utils.util as util
-        util._bin_cache.clear()
+        # Isolate the module-level cache: mocked entries are discarded and the
+        # original contents restored after the test, even if an assertion fails.
+        cache_patcher = patch.dict(util._bin_cache, {}, clear=True)
+        cache_patcher.start()
+        self.addCleanup(cache_patcher.stop)
 
         # Successful lookups are cached: PATH is scanned only once
         with patch("utils.util.shutil.which", return_value="/usr/bin/python3") as which:
