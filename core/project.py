@@ -97,11 +97,8 @@ class Project:
 
         sdk_path = os.getenv("ANDROID_SDK") or os.getenv("ANDROID_HOME")
 
-        if not sdk_path:
-            for fallback_path in ["/opt/android-sdk", "/tmp/android-sdk"]:
-                if os.path.exists(fallback_path):
-                    sdk_path = fallback_path
-                    break
+        if not sdk_path and os.path.exists("/opt/android-sdk"):
+            sdk_path = "/opt/android-sdk"
 
         if not sdk_path:
             raise Exception("env(ANDROID_SDK) nor env(ANDROID_HOME) are defined.")
@@ -126,7 +123,11 @@ class Project:
                 # BOLT OPTIMIZATION: Cache sorted build-tools versions on Project instance
                 # to avoid re-reading and re-sorting build-tools directory up to 5 times.
                 if self._build_tools_versions is None:
-                    self._build_tools_versions = sorted(os.listdir(build_tools_dir), reverse=True)
+                    self._build_tools_versions = sorted(
+                        os.listdir(build_tools_dir),
+                        key=lambda v: tuple(int(x) for x in v.split(".") if x.isdigit()),
+                        reverse=True,
+                    )
                 for v in self._build_tools_versions:
                     candidate = os.path.join(build_tools_dir, v, name)
                     if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
@@ -185,7 +186,7 @@ class Project:
                     for entry in entries:
                         if entry.is_dir(follow_symlinks=False):
                             _scan(entry.path)
-                        elif entry.is_file(follow_symlinks=False) and entry.name.endswith(suffix):
+                        elif entry.is_file() and entry.name.endswith(suffix):
                             result.append(entry.path)
             except OSError:
                 pass

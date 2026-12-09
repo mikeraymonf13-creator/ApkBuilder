@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch, MagicMock
 from core.project import Project
 
@@ -319,15 +320,23 @@ android:
         with open(lib_dex, "w") as f:
             f.write("lib dex")
 
+        # Capture DEX entries from unsigned.apk when apksigner runs (before it is removed)
+        apk_dex_entries = []
+
+        def _inspect_unsigned_apk(*args, **kwargs):
+            with zipfile.ZipFile(os.path.join(proj.bin_dir, "unsigned.apk")) as apk:
+                apk_dex_entries.extend(n for n in apk.namelist() if n.endswith(".dex"))
+
+        mock_run.side_effect = _inspect_unsigned_apk
+
         task = PackagerTask(proj)
         task.start()
 
         # Verify that apksigner was called
         mock_run.assert_called_once()
 
-        # Inspect the unsigned APK ZIP archive before sign removed it
-        # Since __sign_apk removes unsigned.apk, we can verify that task completed without error
-        # and that find_files on shared_lib was executed safely with deduplication.
+        # Shared lib dir has two JARs but one classes.dex: it must be packaged exactly once
+        self.assertEqual(sorted(apk_dex_entries), ["classes.dex", "classes2.dex"])
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,6 +1,7 @@
 import os
 import urllib.request
 import json
+from urllib.parse import quote
 from flask import Flask, send_from_directory, jsonify, request
 
 app = Flask(__name__, static_folder="public")
@@ -85,7 +86,7 @@ def get_ton_account(address):
     if tonapi_key:
         try:
             req = urllib.request.Request(
-                f"https://tonapi.io/v2/accounts/{address}",
+                f"https://tonapi.io/v2/accounts/{quote(address, safe='')}",
                 headers={"Authorization": f"Bearer {tonapi_key}"}
             )
             with urllib.request.urlopen(req, timeout=5) as resp:
@@ -99,7 +100,7 @@ def get_ton_account(address):
                     "status": data.get("status", "active")
                 }), 200
         except Exception:
-            pass
+            return jsonify({"success": False, "address": address, "error": "TonAPI request failed"}), 502
 
     return jsonify({
         "success": True,
@@ -115,7 +116,7 @@ def get_ton_transactions(address):
     if tonapi_key:
         try:
             req = urllib.request.Request(
-                f"https://tonapi.io/v2/blockchain/accounts/{address}/transactions?limit=10",
+                f"https://tonapi.io/v2/blockchain/accounts/{quote(address, safe='')}/transactions?limit=10",
                 headers={"Authorization": f"Bearer {tonapi_key}"}
             )
             with urllib.request.urlopen(req, timeout=5) as resp:
