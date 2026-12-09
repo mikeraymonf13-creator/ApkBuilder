@@ -91,16 +91,23 @@ def tonconnect_parse():
 
     version = request.args.get("v") or ""
     connect_id = request.args.get("id") or ""
+    trace_id = request.args.get("trace_id") or ""
     request_payload_raw = request.args.get("r") or ""
     return_url = request.args.get("ret") or ""
+    ton_address = request.args.get("ton") or ""
 
+    if not (raw_url or version or connect_id or request_payload_raw or return_url):
+        return jsonify({"success": False, "error": "URL parameter is required"}), 400
+
+    parsed_url = urlparse(raw_url) if raw_url else None
     if raw_url and not (version or connect_id or request_payload_raw or return_url):
-        parsed = urlparse(raw_url)
-        params = parse_qs(parsed.query or raw_url)
+        params = parse_qs(parsed_url.query or raw_url)
         version = params.get("v", [""])[0]
         connect_id = params.get("id", [""])[0]
+        trace_id = params.get("trace_id", [""])[0]
         request_payload_raw = params.get("r", [""])[0]
         return_url = params.get("ret", [""])[0]
+        ton_address = params.get("ton", [""])[0]
 
     request_payload = {}
     if request_payload_raw:
@@ -109,10 +116,10 @@ def tonconnect_parse():
         except Exception:
             try:
                 request_payload = json.loads(unquote(request_payload_raw))
-            except Exception:
-                request_payload = {"raw": request_payload_raw}
+            except Exception as e:
+                return jsonify({"success": False, "error": f"Failed to parse 'r' parameter payload: {str(e)}"}), 400
     if not isinstance(request_payload, dict):
-        request_payload = {"raw": request_payload_raw}
+        return jsonify({"success": False, "error": "'r' parameter payload must be a JSON object"}), 400
 
     manifest_url = request_payload.get("manifestUrl", "")
     items = request_payload.get("items", [])
@@ -126,26 +133,42 @@ def tonconnect_parse():
         "ret": return_url,
         "request": request_payload,
         "manifestUrl": manifest_url,
-        "items": items
+        "items": items,
+        "parsed": {
+            "version": version,
+            "id": connect_id,
+            "trace_id": trace_id,
+            "return_url": return_url,
+            "manifest_url": manifest_url,
+            "items": items,
+            "ton_address": ton_address,
+            "host": parsed_url.netloc if parsed_url else "",
+            "scheme": parsed_url.scheme if parsed_url else ""
+        }
     }), 200
 
 @app.route("/api/tonconnect/connect", methods=["POST"])
 def tonconnect_connect():
     data = request.get_json(silent=True) or {}
-    connect_id = data.get("id", "")
-    address = data.get("address", "EQD_simulated_wallet_address_1234567890")
+    client_id = data.get("id")
+    if not client_id:
+        return jsonify({"success": False, "error": "Client ID (id) is required"}), 400
+
+    wallet_address = data.get("wallet_address") or data.get("address") or "EQD_simulated_wallet_address_12345"
+    manifest_url = data.get("manifest_url", "")
     return_url = data.get("ret", "")
 
+    session_id = "tc_session_" + os.urandom(8).hex()
     proof_signature = os.urandom(32).hex()
 
     response_event = {
         "event": "connect",
-        "id": connect_id,
+        "id": client_id,
         "payload": {
             "items": [
                 {
                     "name": "ton_addr",
-                    "address": address,
+                    "address": wallet_address,
                     "network": "-239",
                     "publicKey": os.urandom(32).hex(),
                     "walletStateInit": "te6ccgEBAQEAAgAAAA=="
@@ -174,7 +197,12 @@ def tonconnect_connect():
 
     return jsonify({
         "success": True,
-        "message": "TonConnect connection approved",
+        "message": "TON Connect session established successfully",
+        "session_id": session_id,
+        "client_id": client_id,
+        "wallet_address": wallet_address,
+        "manifest_url": manifest_url,
+        "status": "connected",
         "response": response_event,
         "return_url": return_url
     }), 200
