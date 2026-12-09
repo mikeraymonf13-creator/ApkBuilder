@@ -4,7 +4,6 @@ import subprocess
 import logging
 import shutil
 from utils.color_formatter import ColorFormatter
-from functools import lru_cache
 
 handler = logging.StreamHandler()
 handler.setFormatter(ColorFormatter(
@@ -25,15 +24,21 @@ def run(cmd):
 def get_logger():
     return log
 
-# BOLT OPTIMIZATION: Cache binary path lookups in system PATH to eliminate
+# BOLT OPTIMIZATION: Cache successful binary path lookups in system PATH to eliminate
 # redundant disk/environment scans across multiple build steps and project init.
-@lru_cache(maxsize=64)
+# Misses are not cached so a tool installed or added to PATH later is still found.
+_bin_cache = {}
+
 def get_bin(cmd):
     if not cmd:
         return None
-    return shutil.which(cmd)
+    path = _bin_cache.get(cmd)
+    if path is None:
+        path = shutil.which(cmd)
+        if path is not None:
+            _bin_cache[cmd] = path
+    return path
 
-@lru_cache(maxsize=64)
 def cmd_is_available(cmd):
     if not cmd:
         return False
