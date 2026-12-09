@@ -27,5 +27,8 @@ def get_bin(cmd):
     return shutil.which(cmd)
 
 def cmd_is_available(cmd):
-    isa = os.system(f"which {cmd} > /dev/null") == 0
-    return isa
+    if not cmd:
+        return False
+    if os.path.isabs(cmd) or os.sep in cmd:
+        return os.path.isfile(cmd) and os.access(cmd, os.X_OK)
+    return shutil.which(cmd) is not None
