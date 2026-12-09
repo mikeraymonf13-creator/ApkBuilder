@@ -3,6 +3,7 @@ import os
 import subprocess
 import logging
 import shutil
+from functools import lru_cache
 
 handler = logging.StreamHandler()
 handler.setFormatter(ColorFormatter(
@@ -23,11 +24,19 @@ def run(cmd):
 def get_logger():
     return log
 
+# BOLT OPTIMIZATION: Cache binary resolution and availability lookups using lru_cache
+# to eliminate redundant disk stat syscalls and PATH directory traversals across build steps.
+@lru_cache(maxsize=64)
 def get_bin(cmd):
     return shutil.which(cmd)
 
+@lru_cache(maxsize=64)
 def cmd_is_available(cmd):
-    # BOLT OPTIMIZATION: Use shutil.which instead of os.system("which ...").
+    # BOLT OPTIMIZATION: Use shutil.which (via cached get_bin) instead of os.system("which ...").
     # Spawning a shell via os.system costs ~3.6ms per invocation, whereas shutil.which
     # performs pure-Python PATH lookup in ~0.16ms (~22x faster) without process fork overhead.
-    return bool(shutil.which(cmd))
+    if not cmd:
+        return False
+    if os.path.isabs(cmd) or os.sep in cmd:
+        return os.path.isfile(cmd) and os.access(cmd, os.X_OK)
+    return get_bin(cmd) is not None
