@@ -1,5 +1,6 @@
 import os
 import urllib.request
+import urllib.error
 import json
 from urllib.parse import quote
 from flask import Flask, send_from_directory, jsonify, request
@@ -99,6 +100,17 @@ def get_ton_account(address):
                     "raw_balance": str(balance_nano),
                     "status": data.get("status", "active")
                 }), 200
+        except urllib.error.HTTPError as e:
+            # TonAPI returns 404 for addresses that were never initialized on chain: zero balance
+            if e.code == 404:
+                return jsonify({
+                    "success": True,
+                    "address": address,
+                    "balance": "0.0000",
+                    "raw_balance": "0",
+                    "status": "uninit"
+                }), 200
+            return jsonify({"success": False, "address": address, "error": "TonAPI request failed"}), 502
         except Exception:
             return jsonify({"success": False, "address": address, "error": "TonAPI request failed"}), 502
 

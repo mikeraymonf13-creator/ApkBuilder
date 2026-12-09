@@ -288,10 +288,10 @@ android:
         )
         self.assertTrue(os.path.isfile(expected_binding_file))
 
-    @patch("utils.util.cmd_is_available", return_value=True)
+    @patch("core.packager.cmd_is_available", return_value=True)
     @patch("utils.util.get_bin", return_value="/usr/bin/stub")
     @patch("os.getenv", return_value="/tmp/android-sdk")
-    @patch("utils.util.run")
+    @patch("core.packager.run")
     def test_packager_deduplication(self, mock_run, mock_getenv, mock_get_bin, mock_cmd_is_available):
         from core.packager import Task as PackagerTask
         proj = Project(self.project_dir)
