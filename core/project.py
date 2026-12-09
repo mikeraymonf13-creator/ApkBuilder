@@ -245,10 +245,14 @@ class Project:
                 for abi_entry in abi_entries:
                     if abi_entry.is_dir():
                         abi = abi_entry.name
-                        with os.scandir(abi_entry.path) as lib_entries:
-                            for lib_entry in lib_entries:
-                                if lib_entry.is_file() and lib_entry.name.endswith(".so"):
-                                    libs.append((abi, lib_entry.path))
+                        try:
+                            with os.scandir(abi_entry.path) as lib_entries:
+                                for lib_entry in lib_entries:
+                                    if lib_entry.is_file() and lib_entry.name.endswith(".so"):
+                                        libs.append((abi, lib_entry.path))
+                        except OSError:
+                            # Skip only this unreadable ABI; keep scanning the others.
+                            continue
         except OSError:
             pass
 
