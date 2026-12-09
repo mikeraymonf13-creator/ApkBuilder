@@ -96,7 +96,7 @@ def tonconnect_parse():
 
     if raw_url and not (version or connect_id or request_payload_raw or return_url):
         parsed = urlparse(raw_url)
-        params = parse_qs(parsed.query)
+        params = parse_qs(parsed.query or raw_url)
         version = params.get("v", [""])[0]
         connect_id = params.get("id", [""])[0]
         request_payload_raw = params.get("r", [""])[0]
@@ -111,9 +111,13 @@ def tonconnect_parse():
                 request_payload = json.loads(unquote(request_payload_raw))
             except Exception:
                 request_payload = {"raw": request_payload_raw}
+    if not isinstance(request_payload, dict):
+        request_payload = {"raw": request_payload_raw}
 
     manifest_url = request_payload.get("manifestUrl", "")
     items = request_payload.get("items", [])
+    if not isinstance(items, list):
+        items = []
 
     return jsonify({
         "success": True,
