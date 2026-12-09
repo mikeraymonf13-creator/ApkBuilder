@@ -84,8 +84,12 @@ def tonconnect_parse():
     from urllib.parse import unquote, parse_qs, urlparse
 
     if request.method == "POST":
-        data = request.get_json(silent=True) or {}
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {}
         raw_url = data.get("url") or ""
+        if not isinstance(raw_url, str):
+            return jsonify({"success": False, "error": "'url' must be a string"}), 400
     else:
         raw_url = request.args.get("url") or ""
 
@@ -100,14 +104,14 @@ def tonconnect_parse():
         return jsonify({"success": False, "error": "URL parameter is required"}), 400
 
     parsed_url = urlparse(raw_url) if raw_url else None
-    if raw_url and not (version or connect_id or request_payload_raw or return_url):
+    if raw_url:
         params = parse_qs(parsed_url.query or raw_url)
-        version = params.get("v", [""])[0]
-        connect_id = params.get("id", [""])[0]
-        trace_id = params.get("trace_id", [""])[0]
-        request_payload_raw = params.get("r", [""])[0]
-        return_url = params.get("ret", [""])[0]
-        ton_address = params.get("ton", [""])[0]
+        version = version or params.get("v", [""])[0]
+        connect_id = connect_id or params.get("id", [""])[0]
+        trace_id = trace_id or params.get("trace_id", [""])[0]
+        request_payload_raw = request_payload_raw or params.get("r", [""])[0]
+        return_url = return_url or params.get("ret", [""])[0]
+        ton_address = ton_address or params.get("ton", [""])[0]
 
     request_payload = {}
     if request_payload_raw:
@@ -149,7 +153,9 @@ def tonconnect_parse():
 
 @app.route("/api/tonconnect/connect", methods=["POST"])
 def tonconnect_connect():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
     client_id = data.get("id")
     if not client_id:
         return jsonify({"success": False, "error": "Client ID (id) is required"}), 400
