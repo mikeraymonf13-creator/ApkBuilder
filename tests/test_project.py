@@ -433,7 +433,7 @@ android:
         self.assertNotIn("lib1", compiled_jars)
         self.assertIn("lib2", compiled_jars)
 
-    @patch("utils.util.get_bin", return_value=None)
+    @patch("core.project.get_bin", return_value=None)
     @patch("os.getenv", return_value=None)
     def test_build_tools_versions_caching(self, mock_getenv, mock_get_bin):
         yml_path = os.path.join(self.project_dir, "project.yml")
