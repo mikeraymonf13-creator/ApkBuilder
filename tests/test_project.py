@@ -146,6 +146,11 @@ android:
         result = proj.find_files(nonexistent, ".java")
         self.assertEqual(result, [])
 
+    def test_cmd_is_available(self):
+        from utils.util import cmd_is_available
+        self.assertTrue(cmd_is_available("python3"))
+        self.assertFalse(cmd_is_available("non_existent_executable_12345"))
+
     @patch("utils.util.get_bin", return_value="/usr/bin/stub")
     @patch("os.getenv", return_value="/tmp/android-sdk")
     def test_find_files_nested_directories(self, mock_getenv, mock_get_bin):
