@@ -74,7 +74,7 @@ class Project:
 
         self.view_binding_dir = os.path.join(self.output_dir, "view_binding")
         
-        # Cache for library jars, package names, build-tools versions, and sources
+        # Cache for library jars, package names, SDK build-tools versions, and sources to avoid redundant I/O
         self._cached_lib_jars = None
         self._cached_lib_package_names = None
         self._build_tools_versions = None
@@ -125,7 +125,8 @@ class Project:
             build_tools_dir = os.path.join(self.sdk_dir, "build-tools")
             if os.path.exists(build_tools_dir):
                 # BOLT OPTIMIZATION: Cache sorted build-tools versions on Project instance
-                # to avoid re-reading and re-sorting build-tools directory up to 5 times.
+                # to avoid re-scanning and re-sorting the directory for every tool binary
+                # resolution (aapt2, javac, kotlinc, d8, apksigner).
                 if self._build_tools_versions is None:
                     self._build_tools_versions = sorted(os.listdir(build_tools_dir), reverse=True)
                 for v in self._build_tools_versions:
