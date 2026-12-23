@@ -210,6 +210,8 @@ def tonconnect_parse():
 
     manifest_url = request_payload.get("manifestUrl", "")
     items = request_payload.get("items", [])
+    if not isinstance(items, list):
+        items = []
 
     return jsonify({
         "success": True,
@@ -236,14 +238,16 @@ def tonconnect_parse():
 
 @app.route("/api/tonconnect/connect", methods=["POST"])
 def tonconnect_connect():
-    data = request.get_json(silent=True) or {}
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
     client_id = data.get("id")
+    if not client_id:
+        return jsonify({"success": False, "error": "Client ID (id) is required"}), 400
+
     wallet_address = data.get("wallet_address") or data.get("address") or "EQD_simulated_wallet_address_12345"
     manifest_url = data.get("manifest_url", "")
     return_url = data.get("ret", "")
-
-    if not client_id:
-        return jsonify({"success": False, "error": "Client ID (id) is required"}), 400
 
     session_id = "tc_session_" + os.urandom(8).hex()
     proof_signature = os.urandom(32).hex()
