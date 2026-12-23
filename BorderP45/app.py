@@ -1,6 +1,8 @@
 import os
 import urllib.request
+import urllib.error
 import json
+from urllib.parse import quote
 from flask import Flask, send_from_directory, jsonify, request
 
 app = Flask(__name__, static_folder="public")
@@ -78,52 +80,135 @@ def transfer_jetton():
         "comment": comment
     }), 200
 
+@app.route("/api/ton/account/<address>", methods=["GET"])
+def get_ton_account(address):
+    # Try querying TonAPI if TONAPI_KEY is available or fallback to local data/simulation
+    tonapi_key = os.getenv("TONAPI_KEY")
+    if tonapi_key:
+        try:
+            req = urllib.request.Request(
+                f"https://tonapi.io/v2/accounts/{quote(address, safe='')}",
+                headers={"Authorization": f"Bearer {tonapi_key}"}
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read().decode())
+                balance_nano = int(data.get("balance", 0))
+                return jsonify({
+                    "success": True,
+                    "address": address,
+                    "balance": f"{balance_nano / 1e9:.4f}",
+                    "raw_balance": str(balance_nano),
+                    "status": data.get("status", "active")
+                }), 200
+        except urllib.error.HTTPError as e:
+            # TonAPI returns 404 for addresses that were never initialized on chain: zero balance
+            if e.code == 404:
+                return jsonify({
+                    "success": True,
+                    "address": address,
+                    "balance": "0.0000",
+                    "raw_balance": "0",
+                    "status": "uninit"
+                }), 200
+            return jsonify({"success": False, "address": address, "error": "TonAPI request failed"}), 502
+        except Exception:
+            return jsonify({"success": False, "address": address, "error": "TonAPI request failed"}), 502
+
+    return jsonify({
+        "success": True,
+        "address": address,
+        "balance": "12.4500",
+        "raw_balance": "12450000000",
+        "status": "active"
+    }), 200
+
+@app.route("/api/ton/transactions/<address>", methods=["GET"])
+def get_ton_transactions(address):
+    tonapi_key = os.getenv("TONAPI_KEY")
+    if tonapi_key:
+        try:
+            req = urllib.request.Request(
+                f"https://tonapi.io/v2/blockchain/accounts/{quote(address, safe='')}/transactions?limit=10",
+                headers={"Authorization": f"Bearer {tonapi_key}"}
+            )
+            with urllib.request.urlopen(req, timeout=5) as resp:
+                data = json.loads(resp.read().decode())
+                txs = []
+                for tx in data.get("transactions", []):
+                    txs.append({
+                        "hash": tx.get("hash"),
+                        "type": "transaction",
+                        "utime": tx.get("utime")
+                    })
+                return jsonify({
+                    "success": True,
+                    "address": address,
+                    "transactions": txs
+                }), 200
+        except Exception:
+            pass
+
+    return jsonify({
+        "success": True,
+        "address": address,
+        "transactions": [
+            {
+                "hash": "tx_sim_9876543210abcdef",
+                "type": "received",
+                "amount": "+5.0 TON",
+                "sender": "EQBvW8Z5huBkMJYxFfLFrNuA-a0g6mZ2c-0123456789abcd",
+                "timestamp": "2026-10-01 14:20:00"
+            },
+            {
+                "hash": "tx_sim_1234567890fedcba",
+                "type": "sent",
+                "amount": "-1.2 TON",
+                "recipient": "EQC1234567890abcdef1234567890abcdef1234567890",
+                "timestamp": "2026-09-29 09:15:00"
+            }
+        ]
+    }), 200
+
 @app.route("/api/tonconnect/parse", methods=["GET", "POST"])
 def tonconnect_parse():
     import json
-    from urllib.parse import unquote, parse_qs, urlparse
+    from urllib.parse import unquote, urlparse, parse_qs
 
     if request.method == "POST":
         data = request.get_json(silent=True)
         if not isinstance(data, dict):
             data = {}
-        raw_url = data.get("url") or ""
-        if not isinstance(raw_url, str):
-            return jsonify({"success": False, "error": "'url' must be a string"}), 400
+        url = data.get("url", "") or ""
     else:
-        raw_url = request.args.get("url") or ""
+        url = request.args.get("url", "") or ""
 
-    version = request.args.get("v") or ""
-    connect_id = request.args.get("id") or ""
-    trace_id = request.args.get("trace_id") or ""
-    request_payload_raw = request.args.get("r") or ""
-    return_url = request.args.get("ret") or ""
-    ton_address = request.args.get("ton") or ""
-
-    if not (raw_url or version or connect_id or request_payload_raw or return_url):
+    if not url:
         return jsonify({"success": False, "error": "URL parameter is required"}), 400
 
-    parsed_url = urlparse(raw_url) if raw_url else None
-    if raw_url:
-        params = parse_qs(parsed_url.query or raw_url)
-        version = version or params.get("v", [""])[0]
-        connect_id = connect_id or params.get("id", [""])[0]
-        trace_id = trace_id or params.get("trace_id", [""])[0]
-        request_payload_raw = request_payload_raw or params.get("r", [""])[0]
-        return_url = return_url or params.get("ret", [""])[0]
-        ton_address = ton_address or params.get("ton", [""])[0]
+    try:
+        parsed_url = urlparse(url)
+        params = parse_qs(parsed_url.query)
+    except Exception as e:
+        return jsonify({"success": False, "error": f"Invalid endpoint URL: {str(e)}"}), 400
+
+    version = params.get("v", [""])[0]
+    client_id = params.get("id", [""])[0]
+    trace_id = params.get("trace_id", [""])[0]
+    return_url = params.get("ret", [""])[0]
+    raw_r = params.get("r", [""])[0]
+    ton_address = params.get("ton", [""])[0]
 
     request_payload = {}
-    if request_payload_raw:
+    if raw_r:
         try:
-            request_payload = json.loads(request_payload_raw)
+            request_payload = json.loads(raw_r)
         except Exception:
             try:
-                request_payload = json.loads(unquote(request_payload_raw))
+                request_payload = json.loads(unquote(raw_r))
             except Exception as e:
                 return jsonify({"success": False, "error": f"Failed to parse 'r' parameter payload: {str(e)}"}), 400
     if not isinstance(request_payload, dict):
-        return jsonify({"success": False, "error": "'r' parameter payload must be a JSON object"}), 400
+        request_payload = {"raw": request_payload}
 
     manifest_url = request_payload.get("manifestUrl", "")
     items = request_payload.get("items", [])
@@ -132,22 +217,24 @@ def tonconnect_parse():
 
     return jsonify({
         "success": True,
+        # Flat fields used by the legacy TonConnect tab
         "v": version,
-        "id": connect_id,
+        "id": client_id,
         "ret": return_url,
         "request": request_payload,
         "manifestUrl": manifest_url,
         "items": items,
+        # Structured form used by the endpoint-URL tab
         "parsed": {
             "version": version,
-            "id": connect_id,
+            "id": client_id,
             "trace_id": trace_id,
             "return_url": return_url,
             "manifest_url": manifest_url,
             "items": items,
             "ton_address": ton_address,
-            "host": parsed_url.netloc if parsed_url else "",
-            "scheme": parsed_url.scheme if parsed_url else ""
+            "host": parsed_url.netloc,
+            "scheme": parsed_url.scheme
         }
     }), 200
 
@@ -211,84 +298,6 @@ def tonconnect_connect():
         "status": "connected",
         "response": response_event,
         "return_url": return_url
-    }), 200
-
-@app.route("/api/ton/account/<address>", methods=["GET"])
-def get_ton_account(address):
-    # Try querying TonAPI if TONAPI_KEY is available or fallback to local data/simulation
-    tonapi_key = os.getenv("TONAPI_KEY")
-    if tonapi_key:
-        try:
-            req = urllib.request.Request(
-                f"https://tonapi.io/v2/accounts/{address}",
-                headers={"Authorization": f"Bearer {tonapi_key}"}
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode())
-                balance_nano = int(data.get("balance", 0))
-                return jsonify({
-                    "success": True,
-                    "address": address,
-                    "balance": f"{balance_nano / 1e9:.4f}",
-                    "raw_balance": str(balance_nano),
-                    "status": data.get("status", "active")
-                }), 200
-        except Exception:
-            pass
-
-    return jsonify({
-        "success": True,
-        "address": address,
-        "balance": "12.4500",
-        "raw_balance": "12450000000",
-        "status": "active"
-    }), 200
-
-@app.route("/api/ton/transactions/<address>", methods=["GET"])
-def get_ton_transactions(address):
-    tonapi_key = os.getenv("TONAPI_KEY")
-    if tonapi_key:
-        try:
-            req = urllib.request.Request(
-                f"https://tonapi.io/v2/blockchain/accounts/{address}/transactions?limit=10",
-                headers={"Authorization": f"Bearer {tonapi_key}"}
-            )
-            with urllib.request.urlopen(req, timeout=5) as resp:
-                data = json.loads(resp.read().decode())
-                txs = []
-                for tx in data.get("transactions", []):
-                    txs.append({
-                        "hash": tx.get("hash"),
-                        "type": "transaction",
-                        "utime": tx.get("utime")
-                    })
-                return jsonify({
-                    "success": True,
-                    "address": address,
-                    "transactions": txs
-                }), 200
-        except Exception:
-            pass
-
-    return jsonify({
-        "success": True,
-        "address": address,
-        "transactions": [
-            {
-                "hash": "tx_sim_9876543210abcdef",
-                "type": "received",
-                "amount": "+5.0 TON",
-                "sender": "EQBvW8Z5huBkMJYxFfLFrNuA-a0g6mZ2c-0123456789abcd",
-                "timestamp": "2026-10-01 14:20:00"
-            },
-            {
-                "hash": "tx_sim_1234567890fedcba",
-                "type": "sent",
-                "amount": "-1.2 TON",
-                "recipient": "EQC1234567890abcdef1234567890abcdef1234567890",
-                "timestamp": "2026-09-29 09:15:00"
-            }
-        ]
     }), 200
 
 if __name__ == "__main__":

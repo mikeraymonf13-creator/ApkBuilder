@@ -1,6 +1,7 @@
 import os
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch, MagicMock
 from core.project import Project
 
@@ -407,6 +408,55 @@ android:
         )
         self.assertTrue(os.path.isfile(expected_binding_file))
 
+    @patch("core.packager.cmd_is_available", return_value=True)
+    @patch("utils.util.get_bin", return_value="/usr/bin/stub")
+    @patch("os.getenv", return_value="/tmp/android-sdk")
+    @patch("core.packager.run")
+    def test_packager_deduplication(self, mock_run, mock_getenv, mock_get_bin, mock_cmd_is_available):
+        from core.packager import Task as PackagerTask
+        proj = Project(self.project_dir)
+
+        # Create bin_dir, dex_dir, and gen.apk.res stub
+        os.makedirs(proj.bin_dir, exist_ok=True)
+        os.makedirs(proj.dex_dir, exist_ok=True)
+        with open(os.path.join(proj.bin_dir, "gen.apk.res"), "w") as f:
+            f.write("res data")
+
+        # Create main dex file
+        main_dex = os.path.join(proj.dex_dir, "classes.dex")
+        with open(main_dex, "w") as f:
+            f.write("main dex")
+
+        # Create multiple jars in the SAME library directory
+        shared_lib_dir = os.path.join(self.libs_dir, "shared_lib")
+        os.makedirs(shared_lib_dir, exist_ok=True)
+        with open(os.path.join(shared_lib_dir, "libA.jar"), "w") as f:
+            f.write("jar A")
+        with open(os.path.join(shared_lib_dir, "libB.jar"), "w") as f:
+            f.write("jar B")
+
+        # Add a single .dex file in shared_lib
+        lib_dex = os.path.join(shared_lib_dir, "classes.dex")
+        with open(lib_dex, "w") as f:
+            f.write("lib dex")
+
+        # Capture DEX entries from unsigned.apk when apksigner runs (before it is removed)
+        apk_dex_entries = []
+
+        def _inspect_unsigned_apk(*args, **kwargs):
+            with zipfile.ZipFile(os.path.join(proj.bin_dir, "unsigned.apk")) as apk:
+                apk_dex_entries.extend(n for n in apk.namelist() if n.endswith(".dex"))
+
+        mock_run.side_effect = _inspect_unsigned_apk
+
+        task = PackagerTask(proj)
+        task.start()
+
+        # Verify that apksigner was called
+        mock_run.assert_called_once()
+
+        # Shared lib dir has two JARs but one classes.dex: it must be packaged exactly once
+        self.assertEqual(sorted(apk_dex_entries), ["classes.dex", "classes2.dex"])
     @patch("utils.util.cmd_is_available", return_value=True)
     @patch("utils.util.get_bin", return_value="/usr/bin/stub")
     @patch("os.getenv", return_value="/tmp/android-sdk")

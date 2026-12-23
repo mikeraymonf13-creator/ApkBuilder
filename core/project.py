@@ -1,6 +1,7 @@
 from utils.util import get_logger, get_bin
 import xml.etree.ElementTree as ET
 import os
+import re
 import stat
 import yaml
 
@@ -127,7 +128,11 @@ class Project:
                 # BOLT OPTIMIZATION: Cache sorted build-tools versions on Project instance
                 # to avoid re-reading and re-sorting build-tools directory up to 5 times.
                 if self._build_tools_versions is None:
-                    self._build_tools_versions = sorted(os.listdir(build_tools_dir), reverse=True)
+                    self._build_tools_versions = sorted(
+                        os.listdir(build_tools_dir),
+                        key=lambda v: (tuple(int(re.match(r"\d*", x).group() or 0) for x in v.split(".")), "-" not in v, v),
+                        reverse=True,
+                    )
                 for v in self._build_tools_versions:
                     candidate = os.path.join(build_tools_dir, v, name)
                     if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
@@ -284,10 +289,14 @@ class Project:
                 for abi_entry in abi_entries:
                     if abi_entry.is_dir():
                         abi = abi_entry.name
-                        with os.scandir(abi_entry.path) as lib_entries:
-                            for lib_entry in lib_entries:
-                                if lib_entry.is_file() and lib_entry.name.endswith(".so"):
-                                    libs.append((abi, lib_entry.path))
+                        try:
+                            with os.scandir(abi_entry.path) as lib_entries:
+                                for lib_entry in lib_entries:
+                                    if lib_entry.is_file() and lib_entry.name.endswith(".so"):
+                                        libs.append((abi, lib_entry.path))
+                        except OSError:
+                            # Skip only this unreadable ABI; keep scanning the others.
+                            continue
         except OSError:
             pass
 
