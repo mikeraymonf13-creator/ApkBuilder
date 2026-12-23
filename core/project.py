@@ -130,7 +130,7 @@ class Project:
                 if self._build_tools_versions is None:
                     self._build_tools_versions = sorted(
                         os.listdir(build_tools_dir),
-                        key=lambda v: tuple(int(re.match(r"\d*", x).group() or 0) for x in v.split(".")),
+                        key=lambda v: (tuple(int(re.match(r"\d*", x).group() or 0) for x in v.split(".")), v),
                         reverse=True,
                     )
                 for v in self._build_tools_versions:
