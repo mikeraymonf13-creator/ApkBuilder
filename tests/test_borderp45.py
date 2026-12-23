@@ -50,8 +50,15 @@ class TestBorderP45(unittest.TestCase):
         self.assertEqual(data.get('name'), 'BorderP45 TON Wallet')
         # The wallet reads the manifest cross-origin and matches it to the serving origin.
         self.assertEqual(res_tonconnect_manifest.headers.get('Access-Control-Allow-Origin'), '*')
+        with mock.patch.dict(os.environ, {}, clear=False):
+            os.environ.pop('PUBLIC_URL', None)
+            data = json.loads(self.client.get('/tonconnect-manifest.json').data)
         self.assertEqual(data.get('url'), 'http://localhost')
         self.assertEqual(data.get('iconUrl'), 'http://localhost/icon-180.png')
+        with mock.patch.dict(os.environ, {'PUBLIC_URL': 'https://wallet.example.com/'}):
+            data = json.loads(self.client.get('/tonconnect-manifest.json').data)
+        self.assertEqual(data.get('url'), 'https://wallet.example.com')
+        self.assertEqual(data.get('iconUrl'), 'https://wallet.example.com/icon-180.png')
         res_icon = self.client.get('/icon-180.png')
         self.assertEqual(res_icon.status_code, 200)
         self.assertEqual(res_icon.content_type, 'image/png')
@@ -195,6 +202,24 @@ class TestBorderP45(unittest.TestCase):
         self.assertEqual(data['balance'], '1500000')
         requested = urlopen.call_args[0][0].full_url
         self.assertIn('/accounts/0%3Aowner/jettons/EQMASTER', requested)
+
+    def test_jetton_wallet_lookup_rejects_missing_decimals(self):
+        class FakeResp:
+            def read(self):
+                return json.dumps({
+                    'balance': '1500000',
+                    'wallet_address': {'address': '0:abc'},
+                    'jetton': {'symbol': 'USDT'}
+                }).encode()
+            def __enter__(self):
+                return self
+            def __exit__(self, *a):
+                return False
+
+        with mock.patch('app.urllib.request.urlopen', return_value=FakeResp()):
+            res = self.client.get('/api/ton/jetton/EQMASTER/0:owner')
+        self.assertEqual(res.status_code, 502)
+        self.assertFalse(json.loads(res.data)['success'])
 
     def test_jetton_wallet_lookup_errors(self):
         import urllib.error

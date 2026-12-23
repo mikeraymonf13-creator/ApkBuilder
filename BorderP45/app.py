@@ -168,10 +168,17 @@ def get_jetton_wallet(master, owner):
     meta = data.get("jetton") or {}
     if not wallet:
         return jsonify({"success": False, "error": "Jetton wallet not found"}), 404
+    # Never guess the decimals: a wrong guess scales the amount by a power of ten.
+    try:
+        decimals = int(meta["decimals"])
+        if not 0 <= decimals <= 255:
+            raise ValueError
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"success": False, "error": "Could not read this jetton's decimals, so the amount cannot be converted safely"}), 502
     return jsonify({
         "success": True,
         "wallet_address": wallet,
-        "decimals": int(meta.get("decimals", 9)),
+        "decimals": decimals,
         "symbol": meta.get("symbol", ""),
         "balance": str(data.get("balance", "0"))
     }), 200
