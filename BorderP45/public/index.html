@@ -235,7 +235,7 @@
       <h1>BorderP45 Portal</h1>
       <p>TON & Jetton Transfers</p>
       <div id="ton-connect"></div>
-      <div id="connectionStatus" class="offline-badge">Checking connection...</div>
+      <div id="connectionStatus" class="offline-badge" role="status" aria-live="polite">Checking connection...</div>
     </header>
 
     <div class="wallet-card">
@@ -273,9 +273,9 @@
           <label for="tonComment">Comment / Payload (Optional)</label>
           <input type="text" id="tonComment" placeholder="Transfer memo">
         </div>
-        <button type="submit" class="btn-submit">Send TON</button>
+        <button type="submit" class="btn-submit" id="tonSubmitBtn">Send TON</button>
       </form>
-      <div id="tonStatus" class="status-card" aria-live="polite"></div>
+      <div id="tonStatus" class="status-card" role="status" aria-live="polite"></div>
     </div>
 
     <!-- Jetton Tab -->
@@ -297,9 +297,9 @@
           <label for="jettonComment">Comment / Payload (Optional)</label>
           <input type="text" id="jettonComment" placeholder="Transfer memo">
         </div>
-        <button type="submit" class="btn-submit">Send Jetton</button>
+        <button type="submit" class="btn-submit" id="jettonSubmitBtn">Send Jetton</button>
       </form>
-      <div id="jettonStatus" class="status-card" aria-live="polite"></div>
+      <div id="jettonStatus" class="status-card" role="status" aria-live="polite"></div>
     </div>
 
     <!-- Activity Tab -->
