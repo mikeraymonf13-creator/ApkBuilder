@@ -10,7 +10,11 @@ jobs:
   visual-regression:
     runs-on: ubuntu-latest
     steps:
+      # Only the latest commit: the history of this repository holds large example
+      # build outputs, and a full-history checkout exceeds the runner's stream limit.
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 1
 
       # This repository has no Node project or Playwright tests yet (no package.json).
       # Skip with a visible notice instead of failing every pull request; the steps
