@@ -1,6 +1,8 @@
 import os
 import urllib.request
+import urllib.error
 import json
+from urllib.parse import quote
 from flask import Flask, send_from_directory, jsonify, request
 
 app = Flask(__name__, static_folder="public")
@@ -85,7 +87,7 @@ def get_ton_account(address):
     if tonapi_key:
         try:
             req = urllib.request.Request(
-                f"https://tonapi.io/v2/accounts/{address}",
+                f"https://tonapi.io/v2/accounts/{quote(address, safe='')}",
                 headers={"Authorization": f"Bearer {tonapi_key}"}
             )
             with urllib.request.urlopen(req, timeout=5) as resp:
@@ -98,8 +100,19 @@ def get_ton_account(address):
                     "raw_balance": str(balance_nano),
                     "status": data.get("status", "active")
                 }), 200
+        except urllib.error.HTTPError as e:
+            # TonAPI returns 404 for addresses that were never initialized on chain: zero balance
+            if e.code == 404:
+                return jsonify({
+                    "success": True,
+                    "address": address,
+                    "balance": "0.0000",
+                    "raw_balance": "0",
+                    "status": "uninit"
+                }), 200
+            return jsonify({"success": False, "address": address, "error": "TonAPI request failed"}), 502
         except Exception:
-            pass
+            return jsonify({"success": False, "address": address, "error": "TonAPI request failed"}), 502
 
     return jsonify({
         "success": True,
@@ -115,7 +128,7 @@ def get_ton_transactions(address):
     if tonapi_key:
         try:
             req = urllib.request.Request(
-                f"https://tonapi.io/v2/blockchain/accounts/{address}/transactions?limit=10",
+                f"https://tonapi.io/v2/blockchain/accounts/{quote(address, safe='')}/transactions?limit=10",
                 headers={"Authorization": f"Bearer {tonapi_key}"}
             )
             with urllib.request.urlopen(req, timeout=5) as resp:
@@ -154,6 +167,137 @@ def get_ton_transactions(address):
                 "timestamp": "2026-09-29 09:15:00"
             }
         ]
+    }), 200
+
+@app.route("/api/tonconnect/parse", methods=["GET", "POST"])
+def tonconnect_parse():
+    import json
+    from urllib.parse import unquote, urlparse, parse_qs
+
+    if request.method == "POST":
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {}
+        url = data.get("url", "") or ""
+    else:
+        url = request.args.get("url", "") or ""
+
+    if not url:
+        return jsonify({"success": False, "error": "URL parameter is required"}), 400
+
+    try:
+        parsed_url = urlparse(url)
+        params = parse_qs(parsed_url.query)
+    except Exception as e:
+        return jsonify({"success": False, "error": f"Invalid endpoint URL: {str(e)}"}), 400
+
+    version = params.get("v", [""])[0]
+    client_id = params.get("id", [""])[0]
+    trace_id = params.get("trace_id", [""])[0]
+    return_url = params.get("ret", [""])[0]
+    raw_r = params.get("r", [""])[0]
+    ton_address = params.get("ton", [""])[0]
+
+    request_payload = {}
+    if raw_r:
+        try:
+            request_payload = json.loads(raw_r)
+        except Exception:
+            try:
+                request_payload = json.loads(unquote(raw_r))
+            except Exception as e:
+                return jsonify({"success": False, "error": f"Failed to parse 'r' parameter payload: {str(e)}"}), 400
+    if not isinstance(request_payload, dict):
+        request_payload = {"raw": request_payload}
+
+    manifest_url = request_payload.get("manifestUrl", "")
+    items = request_payload.get("items", [])
+    if not isinstance(items, list):
+        items = []
+
+    return jsonify({
+        "success": True,
+        # Flat fields used by the legacy TonConnect tab
+        "v": version,
+        "id": client_id,
+        "ret": return_url,
+        "request": request_payload,
+        "manifestUrl": manifest_url,
+        "items": items,
+        # Structured form used by the endpoint-URL tab
+        "parsed": {
+            "version": version,
+            "id": client_id,
+            "trace_id": trace_id,
+            "return_url": return_url,
+            "manifest_url": manifest_url,
+            "items": items,
+            "ton_address": ton_address,
+            "host": parsed_url.netloc,
+            "scheme": parsed_url.scheme
+        }
+    }), 200
+
+@app.route("/api/tonconnect/connect", methods=["POST"])
+def tonconnect_connect():
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        data = {}
+    client_id = data.get("id")
+    if not client_id:
+        return jsonify({"success": False, "error": "Client ID (id) is required"}), 400
+
+    wallet_address = data.get("wallet_address") or data.get("address") or "EQD_simulated_wallet_address_12345"
+    manifest_url = data.get("manifest_url", "")
+    return_url = data.get("ret", "")
+
+    session_id = "tc_session_" + os.urandom(8).hex()
+    proof_signature = os.urandom(32).hex()
+
+    response_event = {
+        "event": "connect",
+        "id": client_id,
+        "payload": {
+            "items": [
+                {
+                    "name": "ton_addr",
+                    "address": wallet_address,
+                    "network": "-239",
+                    "publicKey": os.urandom(32).hex(),
+                    "walletStateInit": "te6ccgEBAQEAAgAAAA=="
+                },
+                {
+                    "name": "ton_proof",
+                    "proof": {
+                        "timestamp": 1700000000,
+                        "domain": {
+                            "lengthBytes": 12,
+                            "value": "tonviewer.com"
+                        },
+                        "signature": proof_signature,
+                        "payload": data.get("proof_payload", "")
+                    }
+                }
+            ],
+            "device": {
+                "platform": "chrome",
+                "appName": "BorderP45",
+                "appVersion": "1.0.0",
+                "maxProtocolVersion": 2
+            }
+        }
+    }
+
+    return jsonify({
+        "success": True,
+        "message": "TON Connect session established successfully",
+        "session_id": session_id,
+        "client_id": client_id,
+        "wallet_address": wallet_address,
+        "manifest_url": manifest_url,
+        "status": "connected",
+        "response": response_event,
+        "return_url": return_url
     }), 200
 
 if __name__ == "__main__":

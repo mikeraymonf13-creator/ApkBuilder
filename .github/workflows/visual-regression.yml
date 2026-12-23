@@ -10,24 +10,23 @@ jobs:
   visual-regression:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 24
 
       - name: Install dependencies
         run: |
-          if [ -f package.json ]; then
-            npm ci
-            npx playwright install --with-deps
+          if [ ! -f package.json ]; then
+            echo "::error::package.json not found; visual regression test setup is missing"
+            exit 1
           fi
+          npm ci
+          npx playwright install --with-deps
 
       - name: Run Playwright tests
-        run: |
-          if [ -f package.json ]; then
-            npx playwright test
-          fi
+        run: npx playwright test
 
       # 1. Upload artifacts (diff images + full report)
       - name: Upload Playwright Test Artifacts
