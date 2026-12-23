@@ -175,7 +175,9 @@ def tonconnect_parse():
     from urllib.parse import unquote, urlparse, parse_qs
 
     if request.method == "POST":
-        data = request.get_json(silent=True) or {}
+        data = request.get_json(silent=True)
+        if not isinstance(data, dict):
+            data = {}
         url = data.get("url", "") or ""
     else:
         url = request.args.get("url", "") or ""
